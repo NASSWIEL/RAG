@@ -10,7 +10,7 @@ from urllib.parse import unquote, urlparse
 
 from llama_index.core import Settings, StorageContext, VectorStoreIndex, load_index_from_storage
 
-from gemini_client import initialize_gemini_llm
+from claude_client import generate_text, initialize_llm
 from pdf_loader import load_documents_from_pdf, load_pdf_from_url
 from text_processor import create_node_parser, setup_advanced_text_processing
 
@@ -20,6 +20,11 @@ _REPLACE_ATTEMPTS = 5
 _REPLACE_RETRY_DELAY_S = 0.5
 # Older than any realistic persist, so a temp dir of a run still in progress is never removed.
 _STALE_TMP_AGE_S = 3600
+_SIMILARITY_TOP_K = 3
+_ANSWER_SYSTEM_PROMPT = (
+    "Answer the question using only the document excerpts provided. "
+    "If the excerpts do not contain the answer, say so."
+)
 
 
 class RAGEngine:
@@ -33,8 +38,8 @@ class RAGEngine:
         print("Setting up advanced text processing with state-of-the-art embeddings...")
         self.embed_model = setup_advanced_text_processing()
 
-        print("Initializing Gemini LLM...")
-        self.llm = initialize_gemini_llm()
+        print("Initializing Claude LLM...")
+        self.llm = initialize_llm()
 
         print("Creating node parser...")
         self.parser = create_node_parser()
@@ -70,8 +75,8 @@ class RAGEngine:
             self._save_index(index_path)
             print(f"Embeddings saved to: {index_path}")
 
-        print("Creating query engine with advanced retrieval...")
-        self.query_engine = self.index.as_query_engine(similarity_top_k=3, response_mode="compact")
+        print("Creating retriever for semantic search...")
+        self.retriever = self.index.as_retriever(similarity_top_k=_SIMILARITY_TOP_K)
 
         print("RAG Engine ready with state-of-the-art processing!")
 
@@ -146,6 +151,11 @@ class RAGEngine:
         print(f"\nQuery: {question}")
         print("Performing semantic retrieval and generating answer...")
 
-        response = self.query_engine.query(question)
+        nodes = self.retriever.retrieve(question)
+        excerpts = "\n\n".join(
+            f"<excerpt index=\"{i + 1}\">\n{node.get_content()}\n</excerpt>"
+            for i, node in enumerate(nodes)
+        )
+        prompt = f"<excerpts>\n{excerpts}\n</excerpts>\n\nQuestion: {question}"
 
-        return str(response)
+        return generate_text(prompt, system=_ANSWER_SYSTEM_PROMPT)
