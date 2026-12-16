@@ -1,7 +1,6 @@
 """Tests for text_processor.py."""
 import sys
-from unittest.mock import MagicMock
-
+from unittest.mock import MagicMock, patch
 for _pkg in [
     "llama_index",
     "llama_index.core",
@@ -13,32 +12,50 @@ for _pkg in [
 
 sys.modules.pop("text_processor", None)
 
-import text_processor  # noqa: E402
+from text_processor import create_node_parser, setup_advanced_text_processing  # noqa: E402
 
-CHUNK_SIZE = 512
-CHUNK_OVERLAP = 50
-
-
-def test_setup_configures_embedding_and_settings(monkeypatch):
-    embed_cls = MagicMock()
-    settings = MagicMock()
-    monkeypatch.setattr(text_processor, "HuggingFaceEmbedding", embed_cls)
-    monkeypatch.setattr(text_processor, "Settings", settings)
-
-    result = text_processor.setup_advanced_text_processing()
-
-    embed_cls.assert_called_once_with(model_name="BAAI/bge-small-en-v1.5")
-    assert result is embed_cls.return_value
-    assert settings.embed_model is embed_cls.return_value
-    assert settings.chunk_size == CHUNK_SIZE
-    assert settings.chunk_overlap == CHUNK_OVERLAP
+EXPECTED_CHUNK_SIZE = 512
+EXPECTED_CHUNK_OVERLAP = 50
 
 
-def test_create_node_parser_uses_default_chunking(monkeypatch):
-    splitter_cls = MagicMock()
-    monkeypatch.setattr(text_processor, "SentenceSplitter", splitter_cls)
+def test_setup_advanced_text_processing_builds_embedding_model():
+    mock_embed_cls = MagicMock()
+    mock_embed = MagicMock()
+    mock_embed_cls.return_value = mock_embed
 
-    parser = text_processor.create_node_parser()
+    with patch("text_processor.HuggingFaceEmbedding", mock_embed_cls), \
+         patch("text_processor.Settings", MagicMock()):
+        result = setup_advanced_text_processing()
 
-    splitter_cls.assert_called_once_with(chunk_size=512, chunk_overlap=50)
-    assert parser is splitter_cls.return_value
+    assert result is mock_embed
+    mock_embed_cls.assert_called_once_with(model_name="BAAI/bge-small-en-v1.5")
+
+
+def test_setup_advanced_text_processing_configures_settings():
+    mock_embed_cls = MagicMock()
+    mock_embed = MagicMock()
+    mock_embed_cls.return_value = mock_embed
+    mock_settings = MagicMock()
+
+    with patch("text_processor.HuggingFaceEmbedding", mock_embed_cls), \
+         patch("text_processor.Settings", mock_settings):
+        setup_advanced_text_processing()
+
+    assert mock_settings.embed_model is mock_embed
+    assert mock_settings.chunk_size == EXPECTED_CHUNK_SIZE
+    assert mock_settings.chunk_overlap == EXPECTED_CHUNK_OVERLAP
+
+
+def test_create_node_parser_returns_sentence_splitter():
+    mock_splitter_cls = MagicMock()
+    mock_parser = MagicMock()
+    mock_splitter_cls.return_value = mock_parser
+
+    with patch("text_processor.SentenceSplitter", mock_splitter_cls):
+        result = create_node_parser()
+
+    assert result is mock_parser
+    mock_splitter_cls.assert_called_once_with(
+        chunk_size=EXPECTED_CHUNK_SIZE,
+        chunk_overlap=EXPECTED_CHUNK_OVERLAP,
+    )
