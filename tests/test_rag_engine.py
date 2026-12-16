@@ -14,8 +14,7 @@ for _pkg in [
     "llama_index.readers.file",
     "llama_index.embeddings",
     "llama_index.embeddings.huggingface",
-    "llama_index.llms",
-    "llama_index.llms.gemini",
+    "anthropic",
 ]:
     sys.modules.setdefault(_pkg, MagicMock())
 
@@ -34,7 +33,8 @@ from rag_engine import RAGEngine  # noqa: E402
 def _patch_deps(monkeypatch, pdf_path="downloaded.pdf"):
     mocks = {
         "setup_advanced_text_processing": MagicMock(),
-        "initialize_gemini_llm": MagicMock(),
+        "initialize_llm": MagicMock(),
+        "generate_text": MagicMock(return_value="the answer"),
         "create_node_parser": MagicMock(),
         "load_pdf_from_url": MagicMock(return_value=pdf_path),
         "load_documents_from_pdf": MagicMock(return_value=["doc"]),
@@ -82,9 +82,8 @@ def test_cached_index_is_loaded_without_download(monkeypatch, tmp_path):
     mocks["load_pdf_from_url"].assert_not_called()
     mocks["VectorStoreIndex"].from_documents.assert_not_called()
     assert engine.index is loaded_index
-    loaded_index.as_query_engine.assert_called_once_with(
-        similarity_top_k=3, response_mode="compact"
-    )
+    loaded_index.as_retriever.assert_called_once_with(similarity_top_k=3)
+    assert engine.retriever is loaded_index.as_retriever.return_value
 
 
 def test_load_index_uses_storage_context(monkeypatch, tmp_path):
@@ -159,7 +158,7 @@ def test_constructor_sets_node_parser_on_settings(monkeypatch, tmp_path):
 
     assert mocks["Settings"].node_parser is mocks["create_node_parser"].return_value
     assert engine.embed_model is mocks["setup_advanced_text_processing"].return_value
-    assert engine.llm is mocks["initialize_gemini_llm"].return_value
+    assert engine.llm is mocks["initialize_llm"].return_value
 
 
 # ---------------------------------------------------------------------------
@@ -274,14 +273,26 @@ def test_replace_dir_raises_after_retries_without_complete_index(monkeypatch, tm
 # query
 # ---------------------------------------------------------------------------
 
-def test_query_returns_string_response(tmp_path):
+def _node(text):
+    node = MagicMock()
+    node.get_content.return_value = text
+    return node
+
+
+def test_query_sends_retrieved_excerpts_to_claude(monkeypatch, tmp_path):
+    mocks = _patch_deps(monkeypatch)
     engine = _bare_engine(tmp_path)
-    response = MagicMock()
-    response.configure_mock(**{"__str__.return_value": "the answer"})
-    engine.query_engine = MagicMock()
-    engine.query_engine.query.return_value = response
+    engine.retriever = MagicMock()
+    engine.retriever.retrieve.return_value = [_node("first chunk"), _node("second chunk")]
 
     result = engine.query("what is it?")
 
     assert result == "the answer"
-    engine.query_engine.query.assert_called_once_with("what is it?")
+    engine.retriever.retrieve.assert_called_once_with("what is it?")
+    prompt = mocks["generate_text"].call_args.args[0]
+    assert '<excerpt index="1">\nfirst chunk\n</excerpt>' in prompt
+    assert '<excerpt index="2">\nsecond chunk\n</excerpt>' in prompt
+    assert prompt.endswith("Question: what is it?")
+    assert mocks["generate_text"].call_args.kwargs == {
+        "system": rag_engine._ANSWER_SYSTEM_PROMPT
+    }

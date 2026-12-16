@@ -1,7 +1,6 @@
-google-generativeai
+anthropic>=1.6.0
 llama-index
 llama-index-embeddings-huggingface
-llama-index-llms-gemini
 llama-index-readers-file
 sentence-transformers
 torch
