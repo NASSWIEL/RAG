@@ -277,7 +277,7 @@ def test_replace_dir_raises_after_retries_without_complete_index(monkeypatch, tm
 def test_query_returns_string_response(tmp_path):
     engine = _bare_engine(tmp_path)
     response = MagicMock()
-    response.__str__.return_value = "the answer"
+    response.configure_mock(**{"__str__.return_value": "the answer"})
     engine.query_engine = MagicMock()
     engine.query_engine.query.return_value = response
 
