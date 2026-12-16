@@ -33,7 +33,7 @@ def client(monkeypatch):
 
 def test_initialize_llm_creates_and_stores_client(monkeypatch):
     fake_cls = MagicMock()
-    monkeypatch.setattr(claude_client.anthropic, "Anthropic", fake_cls)
+    monkeypatch.setattr(claude_client, "anthropic", SimpleNamespace(Anthropic=fake_cls))
 
     result = claude_client.initialize_llm()
 
@@ -46,7 +46,7 @@ def test_initialize_llm_creates_and_stores_client(monkeypatch):
 def test_get_llm_initializes_once(monkeypatch):
     claude_client.reset_llm()
     fake_cls = MagicMock()
-    monkeypatch.setattr(claude_client.anthropic, "Anthropic", fake_cls)
+    monkeypatch.setattr(claude_client, "anthropic", SimpleNamespace(Anthropic=fake_cls))
 
     first = claude_client.get_llm()
     second = claude_client.get_llm()
