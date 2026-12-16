@@ -1,8 +1,6 @@
 """Tests for text_processor.py."""
 import sys
 from unittest.mock import MagicMock, patch
-
-# Pre-mock heavy third-party packages so the module under test can be imported
 for _pkg in [
     "llama_index",
     "llama_index.core",
@@ -12,7 +10,6 @@ for _pkg in [
 ]:
     sys.modules.setdefault(_pkg, MagicMock())
 
-# Evict any stale mock of the module under test from a previous test file
 sys.modules.pop("text_processor", None)
 
 from text_processor import create_node_parser, setup_advanced_text_processing  # noqa: E402
