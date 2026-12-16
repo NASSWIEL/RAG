@@ -1,6 +1,9 @@
 """Tests for main.py."""
 import sys
+from types import SimpleNamespace
 from unittest.mock import MagicMock, patch
+
+import pytest
 
 # Pre-mock heavy third-party packages so the module under test can be imported
 for _pkg in [
@@ -66,3 +69,42 @@ def test_main_queries_engine_and_prints_answer(monkeypatch, capsys):
 
     mock_engine_cls.return_value.query.assert_called_once_with("What is RAG?")
     assert "Answer: Retrieval-Augmented Generation" in capsys.readouterr().out
+
+
+# requests is a MagicMock here, so main.requests is replaced by a real exception class.
+class _FakeRequestError(Exception):
+    def __init__(self, response=None):
+        super().__init__("download failed")
+        self.response = response
+
+
+_FAKE_REQUESTS = SimpleNamespace(RequestException=_FakeRequestError)
+
+
+def test_main_reports_http_status_and_exits_on_download_error(monkeypatch, capsys):
+    _feed_input(monkeypatch, ["q"])
+    # A real 4xx Response is falsy; the status must still be reported.
+    response = MagicMock(status_code=404)
+    response.configure_mock(**{"__bool__.return_value": False})
+
+    with patch("main.requests", _FAKE_REQUESTS), \
+         patch("main.RAGEngine", side_effect=_FakeRequestError(response)), \
+         pytest.raises(SystemExit) as exc_info:
+        main.main()
+
+    assert exc_info.value.code == 1
+    err = capsys.readouterr().err
+    assert PDF_URL in err
+    assert "HTTP 404" in err
+    assert "Traceback" not in err
+
+
+def test_main_reports_error_type_when_no_response(monkeypatch, capsys):
+    _feed_input(monkeypatch, ["q"])
+
+    with patch("main.requests", _FAKE_REQUESTS), \
+         patch("main.RAGEngine", side_effect=_FakeRequestError()), \
+         pytest.raises(SystemExit):
+        main.main()
+
+    assert f"Could not download PDF from {PDF_URL} (_FakeRequestError)." in capsys.readouterr().err
