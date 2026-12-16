@@ -46,9 +46,14 @@ def mock_rag():
 
 
 @pytest.fixture
-def client(mock_rag):
-    with patch("api.RAGEngine", return_value=mock_rag) as mock_cls, TestClient(api.app) as c:
-        c.rag_cls = mock_cls
+def rag_cls(mock_rag):
+    with patch("api.RAGEngine", return_value=mock_rag) as mock_cls:
+        yield mock_cls
+
+
+@pytest.fixture
+def client(rag_cls):
+    with TestClient(api.app) as c:
         yield c
 
 
@@ -56,8 +61,8 @@ def client(mock_rag):
 # lifespan
 # ---------------------------------------------------------------------------
 
-def test_lifespan_builds_engine_with_pdf_url(client, mock_rag):
-    client.rag_cls.assert_called_once_with(api.PDF_URL)
+def test_lifespan_builds_engine_with_pdf_url(client, rag_cls, mock_rag):
+    rag_cls.assert_called_once_with(api.PDF_URL)
     assert api._state["rag"] is mock_rag
 
 
